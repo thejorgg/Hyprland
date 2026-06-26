@@ -6,6 +6,7 @@
 
 #define private public
 #include <src/managers/input/InputManager.hpp>
+#include <src/managers/KeybindManager.hpp>
 #include <src/managers/PointerManager.hpp>
 #include <src/managers/SeatManager.hpp>
 #include <src/managers/input/trackpad/TrackpadGestures.hpp>
@@ -447,6 +448,29 @@ static SDispatchResult setMods(std::string in) {
 
 static SDispatchResult nullfocus(std::string in) {
     g_pSeatManager->setKeyboardFocus(nullptr);
+
+    return {};
+}
+
+static SDispatchResult expectKeybindRepeatState(uint32_t modifier, uint32_t key, uint32_t expectedRate, uint32_t expectedDelay) {
+    const auto BEFORE = Time::steadyNow();
+    const auto RESULT = keybind(std::format("1,{},{}", modifier, key));
+    const auto AFTER  = Time::steadyNow();
+
+    if (!RESULT.success)
+        return RESULT;
+
+    if (g_pKeybindManager->m_repeatKeyRate != expectedRate)
+        return {.success = false, .error = std::format("expected repeat rate {}, got {}", expectedRate, g_pKeybindManager->m_repeatKeyRate)};
+
+    const auto& EXPIRES = g_pKeybindManager->m_repeatKeyTimer->m_expires;
+    if (!EXPIRES)
+        return {.success = false, .error = "repeat timer is not armed"};
+
+    const auto DELAY = std::chrono::milliseconds(expectedDelay);
+    if (*EXPIRES < BEFORE + DELAY || *EXPIRES > AFTER + DELAY)
+        return {.success = false, .error = std::format("repeat timer was not armed with a {}ms delay", expectedDelay)};
+
     return {};
 }
 
@@ -684,6 +708,14 @@ static int luaNullfocus(lua_State* L) {
     return luaResult(L, ::nullfocus(""));
 }
 
+static int luaExpectKeybindRepeatState(lua_State* L) {
+    const auto modifier      = (uint32_t)luaL_checkinteger(L, 1);
+    const auto key           = (uint32_t)luaL_checkinteger(L, 2);
+    const auto expectedRate  = (uint32_t)luaL_checkinteger(L, 3);
+    const auto expectedDelay = (uint32_t)luaL_checkinteger(L, 4);
+    return luaResult(L, ::expectKeybindRepeatState(modifier, key, expectedRate, expectedDelay));
+}
+
 static int luaAddWindowRule(lua_State* L) {
     return luaResult(L, ::addWindowRule(""));
 }
@@ -739,6 +771,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     addLuaFn("keybind2", ::luaKeybind2);
     addLuaFn("set_mods", ::luaSetMods);
     addLuaFn("nullfocus", ::luaNullfocus);
+    addLuaFn("expect_keybind_repeat_state", ::luaExpectKeybindRepeatState);
     addLuaFn("add_window_rule", ::luaAddWindowRule);
     addLuaFn("check_window_rule", ::luaCheckWindowRule);
     addLuaFn("add_layer_rule", ::luaAddLayerRule);

@@ -14,6 +14,11 @@ static std::string pluginKeybindCmd(bool pressed, uint32_t modifier, uint32_t ke
     return "/eval hl.plugin.test.keybind(" + std::to_string(pressed ? 1 : 0) + ", " + std::to_string(modifier) + ", " + std::to_string(key) + ")";
 }
 
+static std::string pluginExpectKeybindRepeatStateCmd(uint32_t modifier, uint32_t key, uint32_t expectedRate, uint32_t expectedDelay) {
+    return "/eval hl.plugin.test.expect_keybind_repeat_state(" + std::to_string(modifier) + ", " + std::to_string(key) + ", " + std::to_string(expectedRate) + ", " +
+        std::to_string(expectedDelay) + ")";
+}
+
 static std::string pluginScrollCmd(int delta) {
     return "/eval hl.plugin.test.scroll(" + std::to_string(delta) + ")";
 }
@@ -233,6 +238,20 @@ SUBTEST(keyRepeat) {
     // release keybind
     OK(getFromSocket(pluginKeybindCmd(false, 0, 29)));
     EXPECT(getFromSocket("/eval hl.unbind('Y')"), "ok");
+}
+
+TEST_CASE(keybindRepeatConfig) {
+    OK(getFromSocket("/eval hl.bind('Y', hl.dsp.exec_cmd('true'), { repeating = true })"));
+
+    OK(getFromSocket("r/eval hl.config({ input = { repeat_rate = 31, repeat_delay = 700 }, binds = { repeat_rate = 0, repeat_delay = 0 } })"));
+    OK(getFromSocket(pluginExpectKeybindRepeatStateCmd(0, 29, 31, 700)));
+    OK(getFromSocket(pluginKeybindCmd(false, 0, 29)));
+
+    OK(getFromSocket("r/eval hl.config({ input = { repeat_rate = 23, repeat_delay = 500 }, binds = { repeat_rate = 47, repeat_delay = 900 } })"));
+    OK(getFromSocket(pluginExpectKeybindRepeatStateCmd(0, 29, 47, 900)));
+    OK(getFromSocket(pluginKeybindCmd(false, 0, 29)));
+
+    OK(getFromSocket("/eval hl.unbind('Y')"));
 }
 
 SUBTEST(repeatRelease) {
